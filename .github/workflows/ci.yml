@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-matrix:
+    name: test (${{ matrix.os }}, ${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +36,8 @@ jobs:
         if: runner.os == 'macOS' && matrix.python == '3.11'
         run: ./test_serve.sh
 
-  package:
+  package-matrix:
+    name: package (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -61,3 +63,19 @@ jobs:
 
       - name: The dependency list is still empty
         run: python -c "import importlib.metadata as m; assert not m.requires('wizards-familiar'), 'wizards-familiar must stay dependency-free'"
+
+  test:
+    if: always()
+    needs: test-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every test job passed
+        run: test "${{ needs.test-matrix.result }}" = success
+
+  package:
+    if: always()
+    needs: package-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every package job passed
+        run: test "${{ needs.package-matrix.result }}" = success
