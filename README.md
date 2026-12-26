@@ -6,7 +6,7 @@
 </h1>
 
 The Wizard's Familiar lets a model server on your own machine make small, reviewable
-code changes in one workspace, from a single Python file with no dependencies.
+code changes, from a single Python file with no dependencies.
 
 It runs on Python 3.11+ on Windows, Linux and macOS. It is feature complete and
 maintained for fixes only; [AGENTS.md](AGENTS.md#maintenance-only) says what qualifies.
@@ -16,7 +16,10 @@ maintained for fixes only; [AGENTS.md](AGENTS.md#maintenance-only) says what qua
 - Provide a model. It downloads nothing, and you start the server yourself.
 - Contact a remote model. Only loopback addresses are accepted.
 - Sandbox commands or ask before running them. Read [SECURITY.md](SECURITY.md) first.
-- Commit, push, resume old conversations, run several agents, or load plugins or MCP servers.
+- Confine itself to the workspace. That is the starting directory, not a boundary: the
+  file tools, including reads in Plan mode, accept any path you can access.
+- Commit or push by design. The guard on Git commands catches accidents only.
+- Resume old conversations, run several agents, or load plugins or MCP servers.
 - Run scripted jobs. It is an interactive terminal session.
 
 For more than this, use [OpenCode](https://opencode.ai/docs/) for a full terminal agent
@@ -37,7 +40,7 @@ From a source checkout, use `python -m pip install .`, or skip installation and 
 `python familiar.py`. Familiar is not on PyPI.
 
 To uninstall, run `python -m pip uninstall wizards-familiar` and delete
-`~/.familiar_history`, the only file Familiar keeps outside your workspace.
+`~/.familiar_history`, the only file Familiar keeps for itself.
 
 ## Run
 
@@ -51,8 +54,8 @@ With [llama.cpp](https://github.com/ggml-org/llama.cpp), `llama-server -m <model
 matches the defaults and reports its context window. For a server that does not report
 one, set `FAMILIAR_URL`, `FAMILIAR_MODEL` and `FAMILIAR_CTX_TOKENS`.
 
-Work in a clean Git tree so that `git diff` shows every edit. Put project instructions
-in the workspace's `FAMILIAR.md` (up to 8192 bytes).
+Start from a clean Git tree and review with `git status` and `git diff`. Put project
+instructions in the workspace's `FAMILIAR.md` (up to 8192 bytes).
 
 On macOS on Apple Silicon, `familiar-serve` (`serve.sh`) optionally launches a separately
 provisioned Ornith-1.0-35B Q4_K_M model with a context sized to GPU memory.
@@ -105,7 +108,7 @@ Set environment variables before starting (`export NAME=value` on POSIX,
 The context estimate counts one token per UTF-8 byte and corrects upward from reported
 usage. That usually overestimates, so Familiar pauses well before the server is full.
 Each request also reserves the reply, `max(256, window/32)` for safety and `window/16`
-for compaction.
+for compaction, plus room for the next reply and its tool output.
 
 ## Checks
 

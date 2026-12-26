@@ -6,8 +6,10 @@ content can influence the model. Use trusted code and a reviewable git working t
 
 Plan exposes and dispatches only native read/list/search, rejecting shell and mutation
 calls even when fabricated. This is a tool boundary, not OS isolation against hostile
-filesystems. Normal's textual git allowlist prevents common accidental commits/pushes;
-quoting or indirection can bypass it. It is not an adversarial boundary.
+filesystems. The workspace is the starting directory, not a boundary: the file tools,
+including Plan reads, accept any path you can access. Normal's textual git allowlist
+prevents common accidental commits/pushes; quoting or indirection can bypass it. It is
+not an adversarial boundary.
 
 Model HTTP accepts loopback endpoints only, disables inherited proxies and rejects
 remote redirects. Familiar makes no telemetry, cloud inference or model-download

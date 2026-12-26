@@ -1,7 +1,7 @@
 # The Wizard's Familiar
 
-> Lets a model server on your own machine make small, reviewable code changes in one
-> workspace, from a single Python file with no dependencies. Feature complete.
+> Lets a model server on your own machine make small, reviewable code changes, from a
+> single Python file with no dependencies. Feature complete.
 
 ## Documentation
 

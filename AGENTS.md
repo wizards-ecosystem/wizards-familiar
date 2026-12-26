@@ -70,7 +70,10 @@ read-only mode.
 - Automatic `git add` after edits: it changes the index without review and breaks the
   read-only Git policy. Considered while reviewing
   [BhavAI](https://github.com/BhavneeshBanga/BhavAI-Terminal-Edition) at `67e329d` on
-  2026-09-06. Its license forbids reuse; no code was copied.
+  2026-09-06. Its license forbids reuse and derivative works. Four behaviors
+  prompted by that review were written from scratch, with no code copied: the
+  duplicate-call window, capped-reply continuation, head and tail output excerpts, and
+  the Python syntax check before writes.
 - A command denylist: it blocks harmless commands, misses destructive ones, and suggests a
   sandbox that does not exist.
 - A bundled or auto-detected retrieval binary such as
