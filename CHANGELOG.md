@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Add `--help`. Unknown options and extra arguments now exit with status 2 instead of
   being ignored.
