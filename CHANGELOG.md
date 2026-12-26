@@ -9,9 +9,9 @@
   setting. Compaction gets one sixteenth and tells the model its length limit.
 - Say why no context limit was found, including when the server is not running.
 - Keep the session open when a server sends a malformed HTTP response.
-- Read piped input as UTF-8 on every platform. Undecodable bytes no longer make every
-  later request in the conversation fail.
-- Search skips a file over 8 MiB and reports it instead of stopping there.
+- Read piped input as UTF-8 on every platform. Undecodable bytes are replaced
+  instead of ending the session or failing the request.
+- Search skips files over 8 MiB and reports how many instead of stopping at the first.
 - Create the input history file readable only by its owner on Linux and macOS. An
   existing file keeps its permissions.
 

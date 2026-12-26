@@ -340,7 +340,7 @@ def tool_search(path, query, limit=30, _budget=None):
     if not query or "\n" in query or len(query.encode("utf-8")) > 1024 or type(limit) is not int or not 1 <= limit <= 100:
         return "ERROR: use a nonempty literal query of at most 1024 bytes, no newline, and limit 1..100"
     pending, matches, skipped = [path], [], []
-    scanned = files = entries = 0
+    scanned = files = entries = oversize = 0
     limited = False
     while pending and not limited:
         current = pending.pop()
@@ -364,11 +364,12 @@ def tool_search(path, query, limit=30, _budget=None):
                 if len(skipped) < 8:
                     skipped.append(f"{current} (non-regular)")
                 continue
-            files += 1
             if info.st_size > MAX_FILE_BYTES:
+                oversize += 1
                 if len(skipped) < 8:
                     skipped.append(f"{current} (over {MAX_FILE_BYTES} bytes)")
                 continue
+            files += 1
             if files > 200 or scanned + info.st_size > MAX_SCAN_BYTES:
                 limited = True
                 break
@@ -392,13 +393,20 @@ def tool_search(path, query, limit=30, _budget=None):
                     matches.append(item)
         except (OSError, UnicodeError) as error:
             if len(skipped) < 8:
-                skipped.append(text_prefix(f"{current} ({type(error).__name__})", 120))
+                skipped.append(f"{current} ({type(error).__name__})")
     suffix = f"\n[scan: {files} files, {scanned} bytes; excludes .git/.claude/cache/dependency directories; symlinks not followed]"
-    if skipped:
-        suffix += "\n[skipped paths, first 8: " + "; ".join(skipped) + "]"
+    if oversize:
+        suffix += f"\n[{oversize} file{'s' if oversize > 1 else ''} over {MAX_FILE_BYTES} bytes not scanned]"
     if limited:
         suffix += "\n[scan/match/output limit reached; more paths or matches may remain; narrow path/query]"
-    return ("\n".join(matches) or "[no matches in scanned text]") + suffix
+    result = ("\n".join(matches) or "[no matches in scanned text]") + suffix
+    skipped = [text_prefix(item, 120) for item in skipped]
+    while skipped:
+        listed = result + f"\n[skipped paths, first {len(skipped)}: " + "; ".join(skipped) + "]"
+        if len(encoded(listed)) <= budget:
+            return listed
+        skipped.pop()
+    return result
 
 
 def python_edit_error(path, content):
@@ -776,6 +784,7 @@ def stream_completion(messages, tools=None, purpose="normal"):
     data, fingerprint, estimated = build_request(messages, tools, purpose)
     request = urllib.request.Request(local_url(BASE_URL) + "/chat/completions", data=data, headers={"Content-Type": "application/json"})
     cap = COMPACT_TOKENS if purpose == "compact" else REPLY_BYTES
+    too_large = f"reply exceeds the accepted {cap} UTF-8 bytes; ask for less" + ("" if purpose == "compact" else " or raise FAMILIAR_MAX_TOKENS")
     content, slots, finish, marker, reasoning = "", {}, None, False, False
     received = displayed_reasoning = 0
     usage = None
@@ -868,7 +877,7 @@ def stream_completion(messages, tools=None, purpose="normal"):
                                 raise ValueError("tool function fragments must be text")
                             slot[key] += part
                     if len(encoded({"content": content, "calls": slots})) > cap:
-                        raise ProtocolError(f"reply exceeds the accepted {cap} UTF-8 bytes; ask for less" + ("" if purpose == "compact" else " or raise FAMILIAR_MAX_TOKENS"))
+                        raise ProtocolError(too_large)
                     sys.stdout.flush()
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
                     raise ProtocolError(f"invalid stream; no tools authorized: {error}") from error
@@ -880,7 +889,7 @@ def stream_completion(messages, tools=None, purpose="normal"):
                 raise ProtocolError("noncontiguous tool-call indexes")
             message["tool_calls"] = [{"id": slot["id"], "type": "function", "function": {"name": slot["name"], "arguments": slot["arguments"]}} for _, slot in sorted(slots.items())]
         if len(encoded(message)) > cap:
-            raise ProtocolError("serialized completion exceeds the accepted growth bound")
+            raise ProtocolError(too_large)
         capped = finish in {"length", "max_tokens"}
         if not capped:
             validate_calls(message.get("tool_calls", []))
@@ -1657,7 +1666,7 @@ def _selftest():
 
         base = [{"role": "system", "content": "test"}, {"role": "user", "content": "write"}]
         full = streamed_call("write_file", {"path": probe, "content": "must not write"})
-        failures = [frame(full), frame(full) + b"data: {bad json}\n\n", frame(full) + b'data: {"error":"failed"}\n\n', frame(streamed_call("write_file", "[]"), "stop"), frame(streamed_call("", {}), "stop"), frame({"tool_calls": full["tool_calls"] + streamed_call("read_file", {"path": probe}, index=1)["tool_calls"]}, "stop"), frame({"tool_calls": [dict(full["tool_calls"][0], index=-1)]}, "stop"), frame({"content": "x" * (REPLY_BYTES + 1)}, "stop"), frame({**full, "content": 0}, "stop")]
+        failures = [frame(full), frame(full) + b"data: {bad json}\n\n", frame(full) + b'data: {"error":"failed"}\n\n', frame(streamed_call("write_file", "[]"), "stop"), frame(streamed_call("", {}), "stop"), frame({"tool_calls": full["tool_calls"] + streamed_call("read_file", {"path": probe}, index=1)["tool_calls"]}, "stop"), frame({"tool_calls": [dict(full["tool_calls"][0], index=-1)]}, "stop"), frame({"content": "x" * (REPLY_BYTES + 1)}, "stop"), frame({"content": "x" * (REPLY_BYTES - 30)}, "stop"), frame({**full, "content": 0}, "stop")]
         for raw in failures:
             before = Path(probe).read_bytes()
             response = io.BytesIO(raw)
@@ -1665,8 +1674,8 @@ def _selftest():
                 try:
                     agent_turn(new_conversation(), "write something")
                     assert False, "failed stream accepted"
-                except ProtocolError:
-                    pass
+                except ProtocolError as error:
+                    assert b"xxxx" not in raw or "raise FAMILIAR_MAX_TOKENS" in str(error)
             assert Path(probe).read_bytes() == before
             assert response.closed
         usage = {"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 7}}
@@ -1761,9 +1770,16 @@ def _selftest():
         assert "long.txt:1:" in tool_search(str(long), "needle")
         assert "skipped" in tool_search(directory, "needle")
         assert "limit" in tool_search(probe, "a", limit=1)
-        with patch.dict(globals(), MAX_FILE_BYTES=1000):
-            found = tool_search(directory, "a")
-            assert f"{probe}:1:" in found and "long.txt (over" in found
+        crowded = root / "crowded"
+        crowded.mkdir()
+        for i in range(9):
+            (crowded / f"{i}-{'image' * 8}").write_bytes(b"\0")
+        (crowded / "big").write_bytes(b"needle" * 9000)
+        (crowded / "hit").write_bytes(b"needle\n")
+        with patch.dict(globals(), MAX_FILE_BYTES=50000):
+            found = tool_search(str(crowded), "needle")
+            assert "hit:1:" in found and "[1 file over 50000 bytes not scanned]" in found
+            assert len(encoded(tool_search(str(crowded), "absent", _budget=700))) <= 700
         _READ_SEEN.clear()
         quote = subprocess.list2cmdline([probe]) if os.name == "nt" else shlex.quote(probe)
         assert "1\ta" in tool_bash("cat " + quote)
@@ -2098,7 +2114,7 @@ def _selftest():
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="familiar", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Local coding agent. Edits files and runs commands in one workspace with your\npermissions, using a model server you already run on this machine.",
+        description="Local coding agent. Edits files and runs commands with your permissions, using a\nmodel server you already run on this machine.",
         epilog="""environment:
   FAMILIAR_URL         loopback server, default http://127.0.0.1:8321/v1
   FAMILIAR_MODEL       model name sent to the server, default local
@@ -2108,7 +2124,7 @@ def parse_args(argv):
 exit status:
   0  session ended    1  startup or selftest failed
   2  bad arguments    130  interrupted during startup""")
-    parser.add_argument("workspace", nargs="?", default=".", help="directory to work in, default the current one")
+    parser.add_argument("workspace", nargs="?", default=".", help="starting directory, default the current one")
     parser.add_argument("--selftest", action="store_true", help="run the offline checks and exit")
     parser.add_argument("--version", action="version", version=f"familiar {__version__}")
     return parser.parse_args(argv)
