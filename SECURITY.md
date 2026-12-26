@@ -23,9 +23,10 @@ durability, every ACL/xattr, adversarial race protection or containment of detac
 command descendants. New-file publication requires filesystem hard-link support.
 
 Conversation and compaction state stay in memory. User-input history is separate and
-enabled by default; it can contain private text. `FAMILIAR_HISTORY=0` disables history
-reads/writes. `/new` and exit release references, without secure RAM-erasure guarantees
-or control over swap, crash dumps, terminal scrollback or server logging.
+enabled by default; it can contain private text. On Linux and macOS a new history file is
+readable only by its owner. `FAMILIAR_HISTORY=0` disables history reads/writes. `/new`
+and exit release references, without secure RAM-erasure guarantees or control over swap,
+crash dumps, terminal scrollback or server logging.
 
 Report violations of these documented contracts through this repository's private
 vulnerability reporting (Security, Report a vulnerability). Include the version,

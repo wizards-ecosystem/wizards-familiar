@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Add `--help`. Unknown options and extra arguments now exit with status 2 instead of
+  being ignored.
+- Accept longer replies by default. A reply over 2048 bytes used to fail at any context
+  size; the default is now one eighth of the context window, and the error names the
+  setting. Compaction gets one sixteenth and tells the model its length limit.
+- Say why no context limit was found, including when the server is not running.
+- Keep the session open when a server sends a malformed HTTP response.
+- Read piped input as UTF-8 on every platform. Undecodable bytes no longer make every
+  later request in the conversation fail.
+- Search skips a file over 8 MiB and reports it instead of stopping there.
+- Create the input history file readable only by its owner on Linux and macOS. An
+  existing file keeps its permissions.
+
 ## 0.2.0
 
 - Add manual in-memory compaction and pause before context loss.

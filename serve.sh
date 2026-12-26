@@ -45,7 +45,7 @@ SUGGEST=$(( MODEL_MB + 7500 ))
 if [ "$CTX" -eq 0 ]; then
   echo "serve.sh: model is ${MODEL_MB} MB but the GPU wired cap is only ${CAP} MB." >&2
   if [ "$SUGGEST" -gt $(( RAM_MB * 90 / 100 )) ]; then
-    echo "  ${RAM_MB} MB of RAM can't hold it. Use a smaller model — see README." >&2
+    echo "  ${RAM_MB} MB of RAM can't hold it. Point FAMILIAR_MODEL_PATH at a smaller model." >&2
   else
     echo "  Raise the cap (per boot):  sudo sysctl iogpu.wired_limit_mb=${SUGGEST}" >&2
   fi

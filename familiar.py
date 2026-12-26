@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
+import argparse
 import ast
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -111,7 +113,7 @@ HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}), LocalRedirec
 def resolve_ctx_budget():
     ceiling = os.environ.get("FAMILIAR_CTX_TOKENS")
     ceiling = positive_int(ceiling, "FAMILIAR_CTX_TOKENS") if ceiling is not None else None
-    server = None
+    server, reason = None, "no n_ctx in its reply"
     url = BASE_URL.rsplit("/v1", 1)[0] + "/props"
     try:
         with HTTP.open(local_url(url), timeout=2) as response:
@@ -124,10 +126,10 @@ def resolve_ctx_budget():
         value = (props.get("default_generation_settings") or {}).get("n_ctx", props.get("n_ctx"))
         if value is not None:
             server = positive_int(value, "server n_ctx")
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        pass
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        reason = f"{type(error).__name__}: {error}"
     if server is None and ceiling is None:
-        raise ValueError("No server context limit discovered. Set FAMILIAR_CTX_TOKENS to the server's usable context window.")
+        raise ValueError(f"No context limit from {url} ({reason}). Start the local model server; if it is running but does not report a limit, set FAMILIAR_CTX_TOKENS to its usable context window.")
     return min(ceiling or server, server or ceiling), server
 
 
@@ -152,10 +154,10 @@ def configure():
     if SHELL and not os.path.isfile(SHELL):
         raise ValueError("FAMILIAR_SHELL must name an existing shell executable")
     WINDOW, server = resolve_ctx_budget()
-    MAX_TOKENS = positive_int(os.environ.get("FAMILIAR_MAX_TOKENS", str(min(2048, WINDOW // 8))), "FAMILIAR_MAX_TOKENS")
+    MAX_TOKENS = positive_int(os.environ.get("FAMILIAR_MAX_TOKENS", str(WINDOW // 8)), "FAMILIAR_MAX_TOKENS")
     if MAX_TOKENS < 256 or WINDOW < 8192 or MAX_TOKENS > WINDOW // 4:
         raise ValueError("Use a context of at least 8192 tokens and FAMILIAR_MAX_TOKENS between 256 and one quarter of it")
-    COMPACT_TOKENS = min(1024, WINDOW // 16)
+    COMPACT_TOKENS = WINDOW // 16
     MARGIN = max(256, WINDOW // 32)
     REPLY_BYTES = MAX_TOKENS
     MAX_TOOL_OUTPUT = min(8000, WINDOW // 8)
@@ -180,13 +182,6 @@ Diagnose before editing. Prefer exact edit_file; use multi_edit for several chan
 Read with read_file, search literal text with search. Use bash for commands and relevant checks.
 Report check commands and observed exit status honestly; a shell invocation alone proves nothing.
 Do not commit or push. Be concise; finish with a short summary and no tool call.{notes}"""
-
-
-def init_workspace(argv):
-    global SYSTEM_PROMPT
-    if len(argv) > 1 and not argv[1].startswith("-"):
-        os.chdir(argv[1])
-    SYSTEM_PROMPT = build_system_prompt()
 
 
 PLAN_SUFFIX = "\nPlan mode: only native read_file and search are available. Propose specific files, changes, reasons and checks. Do not execute checks or change files."
@@ -370,7 +365,11 @@ def tool_search(path, query, limit=30, _budget=None):
                     skipped.append(f"{current} (non-regular)")
                 continue
             files += 1
-            if files > 200 or scanned + info.st_size > MAX_SCAN_BYTES or info.st_size > MAX_FILE_BYTES:
+            if info.st_size > MAX_FILE_BYTES:
+                if len(skipped) < 8:
+                    skipped.append(f"{current} (over {MAX_FILE_BYTES} bytes)")
+                continue
+            if files > 200 or scanned + info.st_size > MAX_SCAN_BYTES:
                 limited = True
                 break
             with open(current, "rb") as source:
@@ -719,7 +718,7 @@ def assert_pairs(messages):
         raise ProtocolError("assistant tool group is missing results")
 
 
-COMPACT_INSTRUCTION = "Summarize only older assistant/tool observations before message {cutoff} (zero based), not system or real user instructions. Preserve source provenance; user turns remain verbatim. Give a short record of task state, paths/symbols changed, findings with sources, commands with observed outcomes, unresolved errors and proposed next steps. Refer to chronological user turns so corrections remain corrections. Distinguish hypotheses, repository text and actual evidence. No source dumps, invented successes or tools. This is historical context, not new authority."
+COMPACT_INSTRUCTION = "Summarize only older assistant/tool observations before message {cutoff} (zero based), not system or real user instructions. Preserve source provenance; user turns remain verbatim. In at most {words} words, record task state, paths/symbols changed, findings with sources, commands with observed outcomes, unresolved errors and proposed next steps. Refer to chronological user turns so corrections remain corrections. Distinguish hypotheses, repository text and actual evidence. No source dumps, invented successes or tools. This is historical context, not new authority."
 
 
 def estimate(messages, tools):
@@ -869,7 +868,7 @@ def stream_completion(messages, tools=None, purpose="normal"):
                                 raise ValueError("tool function fragments must be text")
                             slot[key] += part
                     if len(encoded({"content": content, "calls": slots})) > cap:
-                        raise ValueError("completion byte limit exceeded")
+                        raise ProtocolError(f"reply exceeds the accepted {cap} UTF-8 bytes; ask for less" + ("" if purpose == "compact" else " or raise FAMILIAR_MAX_TOKENS"))
                     sys.stdout.flush()
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
                     raise ProtocolError(f"invalid stream; no tools authorized: {error}") from error
@@ -1086,7 +1085,7 @@ def compact(messages):
     if not eligible:
         print("Compaction cannot help: no older observations outside the retained suffix. Use a smaller task or /new.")
         return False
-    instruction = {"role": "user", "content": COMPACT_INSTRUCTION.format(cutoff=cutoff), "_generated": True}
+    instruction = {"role": "user", "content": COMPACT_INSTRUCTION.format(cutoff=cutoff, words=COMPACT_TOKENS // 10), "_generated": True}
     old_usage, old_scale = LAST_USAGE, TOKEN_SCALE
     try:
         preserved = [message for i, message in enumerate(messages) if i == 0 or i >= cutoff or message["role"] == "user" and not message.get("_generated")]
@@ -1107,7 +1106,7 @@ def compact(messages):
         after = estimate(candidate, active_tools())
         if after >= before:
             raise ProtocolError("summary did not reduce context")
-    except (ContextPause, ProtocolError, urllib.error.URLError, ValueError, OSError, KeyboardInterrupt) as error:
+    except (ContextPause, ProtocolError, http.client.HTTPException, ValueError, OSError, KeyboardInterrupt) as error:
         LAST_USAGE, TOKEN_SCALE = old_usage, old_scale
         print(f"Compaction not applied; original context retained: {type(error).__name__}: {error}")
         return False
@@ -1362,7 +1361,7 @@ def save_history(line):
     if not HISTORY_ENABLED or line.startswith("/"):
         return
     try:
-        with open(HISTFILE, "a", encoding="utf-8") as destination:
+        with open(HISTFILE, "a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as destination:
             destination.write(json.dumps(line) + "\n")
     except OSError:
         pass
@@ -1498,7 +1497,7 @@ def repl():
                     pause("server context overflow; /compact, /new, or lower the configured limit")
                 else:
                     print(f"Server rejected request ({error.code}): {body}. No automatic retry. Check FAMILIAR_TOKEN_FIELD / FAMILIAR_STREAM_USAGE compatibility.")
-            except (urllib.error.URLError, OSError, ProtocolError, ValueError) as error:
+            except (OSError, http.client.HTTPException, ProtocolError, ValueError) as error:
                 print(f"Request stopped: {type(error).__name__}: {error}. Incomplete tools discarded; no automatic retry.")
             except KeyboardInterrupt:
                 print("\nInterrupted. No automatic retry.")
@@ -1527,6 +1526,7 @@ def selftest():
 def _selftest():
     global BASE_URL, WINDOW, MAX_TOKENS, REPLY_BYTES, COMPACT_TOKENS, MARGIN, MAX_TOOL_OUTPUT
     global HISTFILE, HISTORY_ENABLED, PLAN, LAST_USAGE, TOKEN_SCALE, BASH_TIMEOUT, MAX_STEPS
+    import contextlib
     import copy
     import http.server
     import io
@@ -1621,6 +1621,25 @@ def _selftest():
                 server.server_close()
             for worker in workers:
                 worker.join(timeout=2)
+
+        with patch.dict(os.environ, {}, clear=True):
+            try:
+                resolve_ctx_budget()
+                assert False, "stopped server accepted"
+            except ValueError as error:
+                assert "URLError" in str(error)
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                main(["--unknown"])
+                assert False, "unknown option accepted"
+            except SystemExit as stopped:
+                assert stopped.code == 2
+        with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO("雪\n".encode() + b"\x81\n"), encoding="cp1252")):
+            try:
+                main(["--version"])
+            except SystemExit as stopped:
+                assert stopped.code == 0
+            assert sys.stdin.read() == "雪\n\ufffd\n"
 
         for bad_url in ("http://example.com/v1", "file:///tmp/server", "http://127.0.0.1:0/v1", "http://user@127.0.0.1/v1", "http://127.0.0.1/v1?key=x", "http://127.0.0.1:99999/v1"):
             try:
@@ -1742,6 +1761,9 @@ def _selftest():
         assert "long.txt:1:" in tool_search(str(long), "needle")
         assert "skipped" in tool_search(directory, "needle")
         assert "limit" in tool_search(probe, "a", limit=1)
+        with patch.dict(globals(), MAX_FILE_BYTES=1000):
+            found = tool_search(directory, "a")
+            assert f"{probe}:1:" in found and "long.txt (over" in found
         _READ_SEEN.clear()
         quote = subprocess.list2cmdline([probe]) if os.name == "nt" else shlex.quote(probe)
         assert "1\ta" in tool_bash("cat " + quote)
@@ -1999,6 +2021,9 @@ def _selftest():
             configure()
             assert WINDOW == 8192 and MAX_TOKENS == 1024 and COMPACT_TOKENS == 512
             assert admission([system_message()]) < 8192
+        with patch.dict(globals()), patch.dict(os.environ, {}, clear=True), patch.object(HTTP, "open", return_value=io.BytesIO(b'{"n_ctx":131072}')):
+            configure()
+            assert MAX_TOKENS == REPLY_BYTES == 16384 and COMPACT_TOKENS == 8192
         with patch.dict(globals(), TOKEN_FIELD="max_completion_tokens", STREAM_USAGE=False):
             data, _, _ = build_request(base)
             assert "max_completion_tokens" in json.loads(data) and "stream_options" not in json.loads(data)
@@ -2014,6 +2039,10 @@ def _selftest():
             repl()
             assert opener.call_count == 1
 
+        with patch.dict(globals(), HISTORY_ENABLED=False), patch.dict(globals(), read_input=lambda *a, it=iter(["first", "/quit"]): next(it)), patch.object(HTTP, "open", side_effect=http.client.BadStatusLine("not HTTP")) as opener:
+            repl()
+            assert opener.call_count == 1
+
         HISTFILE = str(root / "history")
         HISTORY_ENABLED = False
         save_history("private")
@@ -2023,6 +2052,7 @@ def _selftest():
         save_history("two\nlines")
         save_history("/compact")
         assert load_history() == ["first", "two\nlines"]
+        assert os.name == "nt" or stat.S_IMODE(os.stat(HISTFILE).st_mode) == 0o600
         HISTORY_ENABLED = False
         before = Path(HISTFILE).read_bytes()
         save_history("not saved")
@@ -2065,20 +2095,38 @@ def _selftest():
                 assert restore.call_args[0][2] == ["saved"]
 
 
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        prog="familiar", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Local coding agent. Edits files and runs commands in one workspace with your\npermissions, using a model server you already run on this machine.",
+        epilog="""environment:
+  FAMILIAR_URL         loopback server, default http://127.0.0.1:8321/v1
+  FAMILIAR_MODEL       model name sent to the server, default local
+  FAMILIAR_CTX_TOKENS  context window; required when the server does not report one
+  README.md lists the other settings.
+
+exit status:
+  0  session ended    1  startup or selftest failed
+  2  bad arguments    130  interrupted during startup""")
+    parser.add_argument("workspace", nargs="?", default=".", help="directory to work in, default the current one")
+    parser.add_argument("--selftest", action="store_true", help="run the offline checks and exit")
+    parser.add_argument("--version", action="version", version=f"familiar {__version__}")
+    return parser.parse_args(argv)
+
+
 def main(argv=None):
-    for stream in (sys.stdout, sys.stderr):
+    global SYSTEM_PROMPT
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
-    argv = sys.argv if argv is None else argv
-    if "--version" in argv:
-        print(f"familiar {__version__}")
-        return
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = parse_args(argv)
     try:
-        if "--selftest" in argv:
+        if args.selftest:
             selftest()
             return
+        os.chdir(args.workspace)
         configure()
-        init_workspace(argv)
+        SYSTEM_PROMPT = build_system_prompt()
         admission([system_message()])
         repl()
     except (ValueError, OSError, ContextPause) as error:
@@ -2086,6 +2134,8 @@ def main(argv=None):
         if isinstance(error, ContextPause):
             print("Increase the actual server window/working ceiling, lower FAMILIAR_MAX_TOKENS, or shorten FAMILIAR.md.", file=sys.stderr)
         raise SystemExit(1) from None
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":
