@@ -11,21 +11,20 @@ code changes, from a single Python file with no dependencies.
 It runs on Python 3.11+ on Windows, Linux and macOS. It is feature complete and
 maintained for fixes only; [AGENTS.md](AGENTS.md#maintenance-only) says what qualifies.
 
-## What it does not do
+## How it works
 
-- Provide a model. It downloads nothing, and you start the server yourself.
-- Contact a remote model. Only loopback addresses are accepted.
-- Sandbox commands or ask before running them. Read [SECURITY.md](SECURITY.md) first.
-- Confine itself to the workspace. That is the starting directory, not a boundary: the
-  file tools, including reads in Plan mode, accept any path you can access.
-- Commit or push by design. The guard on Git commands catches accidents only.
-- Resume old conversations, run several agents, or load plugins or MCP servers.
-- Run scripted jobs. It is an interactive terminal session.
+- You bring the model. Familiar talks to the server you start, on a loopback address.
+- Commands run with your permissions and without a prompt. Read [SECURITY.md](SECURITY.md)
+  first.
+- The workspace is the starting directory. The file tools, including reads in Plan mode,
+  accept any path you can access.
+- Committing and pushing stay with you. A guard on Git commands catches accidents.
+- One agent in one interactive terminal session, started fresh each time.
 
-For more than this, use [OpenCode](https://opencode.ai/docs/) for a full terminal agent
-with local providers, or `llama-server --tools`, the experimental
+For a full terminal agent with plugins and MCP servers, use
+[OpenCode](https://opencode.ai/docs/) with local providers, or the
 [built-in tools](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
-in llama.cpp's browser interface.
+of `llama-server --tools` in llama.cpp's browser interface.
 
 ## Install
 
