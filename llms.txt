@@ -1,7 +1,7 @@
 # The Wizard's Familiar
 
-> A single-file, stdlib-only local coding agent. Windows, Linux and macOS core;
-> optional macOS on Apple Silicon model launcher.
+> Lets a model server on your own machine make small, reviewable code changes in one
+> workspace, from a single Python file with no dependencies. Feature complete.
 
 ## Documentation
 

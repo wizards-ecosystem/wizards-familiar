@@ -24,6 +24,7 @@ pull request if you think an exception is warranted.
 | `familiar.py` | The whole agent. Config, tools, HTTP, context management, agent loop, line editor, REPL, and `selftest()` |
 | `serve.sh` | Launches `llama-server` and sizes the context window from GPU memory headroom |
 | `test_serve.sh` | Four boundary cases for `serve.sh`'s context picker |
+| `README.md` | The promise, exclusions, settings, exit status and recovery steps |
 | `FAMILIAR.md` | Notes the agent reads into its own prompt |
 | `SECURITY.md` | The trust model. Read it before changing `tool_bash` or `git_guard` |
 | `pyproject.toml` | Packaging. The dependency list is empty and CI checks that it stays empty |
@@ -49,6 +50,20 @@ the verify-after-edit nudge, bare `cat` routed through `read_file`,
 and directory reads listed rather than errored. They look like workarounds because they
 are. Each has a selftest case pinning the behavior it was written for. Do not remove one
 without reading that case first.
+
+## Maintenance only
+
+Familiar is feature complete. A change qualifies when it fixes one of these:
+
+- behavior that contradicts `README.md` or `SECURITY.md`, with a selftest case that fails first
+- a security report
+- a break caused by a supported Python version, operating system, or a change to the
+  OpenAI-compatible streaming format or llama.cpp's `/props`
+
+New tools, modes, providers, plugins, persistence and interfaces do not qualify. Someone
+who needs them is better served by the alternatives named in the README. Propose
+retirement if one of those covers local, dependency-free terminal use with an enforced
+read-only mode.
 
 ## Declined
 

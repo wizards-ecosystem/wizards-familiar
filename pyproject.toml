@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "wizards-familiar"
-description = "A coding agent that runs entirely on your machine. One stdlib-only Python file, no dependencies, no cloud."
+description = "Small, reviewable code changes from a model server on your own machine. One Python file, no dependencies."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -24,6 +24,8 @@ classifiers = [
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Software Development",
 ]
 

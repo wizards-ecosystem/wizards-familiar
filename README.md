@@ -5,43 +5,86 @@
   </picture>
 </h1>
 
-One local coding agent for small changes. One Python file, standard library only.
-Python 3.11+ on Windows, Linux or macOS; no cloud inference or API key.
+The Wizard's Familiar lets a model server on your own machine make small, reviewable
+code changes in one workspace, from a single Python file with no dependencies.
+
+It runs on Python 3.11+ on Windows, Linux and macOS. It is feature complete and
+maintained for fixes only; [AGENTS.md](AGENTS.md#maintenance-only) says what qualifies.
+
+## What it does not do
+
+- Provide a model. It downloads nothing, and you start the server yourself.
+- Contact a remote model. Only loopback addresses are accepted.
+- Sandbox commands or ask before running them. Read [SECURITY.md](SECURITY.md) first.
+- Commit, push, resume old conversations, run several agents, or load plugins or MCP servers.
+- Run scripted jobs. It is an interactive terminal session.
+
+For more than this, use [OpenCode](https://opencode.ai/docs/) for a full terminal agent
+with local providers, or `llama-server --tools`, the experimental
+[built-in tools](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
+in llama.cpp's browser interface.
+
+## Install
+
+Download the wheel from the [latest release](https://github.com/wizards-ecosystem/wizards-familiar/releases/latest)
+and install it in a virtual environment:
+
+```sh
+python -m pip install <wheel-path>
+```
+
+From a source checkout, use `python -m pip install .`, or skip installation and run
+`python familiar.py`. Familiar is not on PyPI.
+
+To uninstall, run `python -m pip uninstall wizards-familiar` and delete
+`~/.familiar_history`, the only file Familiar keeps outside your workspace.
 
 ## Run
 
-Get the wheel or source archive from the [latest GitHub release](https://github.com/wizards-ecosystem/wizards-familiar/releases/latest).
-Familiar is not published to PyPI. With Python 3.11+, install the downloaded wheel
-using `python -m pip install <wheel-path>`, or run `python familiar.py /path/to/workspace`
-from the extracted source. To install a source checkout:
+Start an OpenAI-compatible server that supports streaming tool calls, then:
 
 ```sh
-git clone https://github.com/wizards-ecosystem/wizards-familiar.git
-cd wizards-familiar
-python -m pip install .
+familiar /path/to/workspace
 ```
 
-Start a local OpenAI-compatible server with native streaming tool calls, then run
-`familiar /path/to/workspace`. [Release notes](CHANGELOG.md) describe shipped changes.
+With [llama.cpp](https://github.com/ggml-org/llama.cpp), `llama-server -m <model.gguf> --port 8321`
+matches the defaults and reports its context window. For a server that does not report
+one, set `FAMILIAR_URL`, `FAMILIAR_MODEL` and `FAMILIAR_CTX_TOKENS`.
 
-No model is downloaded. `serve.sh` / `familiar-serve` optionally launches a separately
-provisioned Ornith-1.0-35B Q4_K_M model on macOS on Apple Silicon. Other platforms
-start their server separately. Put project instructions in `FAMILIAR.md` (up to 8192 bytes).
+Work in a clean Git tree so that `git diff` shows every edit. Put project instructions
+in the workspace's `FAMILIAR.md` (up to 8192 bytes).
+
+On macOS on Apple Silicon, `familiar-serve` (`serve.sh`) optionally launches a separately
+provisioned Ornith-1.0-35B Q4_K_M model with a context sized to GPU memory.
 
 ## Use
 
-Normal executes commands and edits with your permissions, without a sandbox or
-approval prompt. Plan dispatches only native read/list/search. [SECURITY.md](SECURITY.md)
-explains the trust boundary. The shell tool uses `/bin/sh` or Windows `COMSPEC`.
+Normal mode edits files and runs commands with your permissions. Plan mode only reads,
+lists and searches. The shell is `/bin/sh`, or `COMSPEC` on Windows.
 
-`/plan` toggles modes; `/new` clears conversation and keeps the mode. `/compact`
-summarizes older observations once in memory, preserving real user messages and recent
-complete tool groups; it never resumes tools. Context pauses before losing messages.
-`/tokens` shows estimates/reserves, `/draft` shows an unsent rejected prompt, `/help`
-lists input controls, and `/quit` exits. Windows/non-TTY input is one line.
+| Command | Effect |
+| --- | --- |
+| `/plan` | Switch between Normal and Plan |
+| `/compact` | Summarize older observations; your messages and recent tool results stay |
+| `/new` | Clear the conversation and keep the mode |
+| `/tokens` | Show the context estimate and reserves |
+| `/draft` | Show a prompt that was too large to send |
+| `/help`, `/quit` | List input controls; exit |
 
-Conversations are never saved. Input history is separate and stores private prompts
-by default; set `FAMILIAR_HISTORY=0` to disable all history file reads/writes.
+Windows and piped input take one line per prompt. Conversations are never saved. Input
+history is, by default; `FAMILIAR_HISTORY=0` turns it off.
+
+## When something fails
+
+| Symptom | What to do |
+| --- | --- |
+| `No context limit from ...` | Start the server, or set `FAMILIAR_CTX_TOKENS` if it is running |
+| `Request stopped: ...` | The interrupted reply ran no tools; earlier edits and your message are kept. Fix the server, then type `continue`, or start over with `/new` |
+| `reply exceeds the accepted ... bytes` | Ask for a smaller change or raise `FAMILIAR_MAX_TOKENS` |
+| `Context paused: ...` | Use `/compact` or `/new` |
+
+Exit status is 0 when the session ends, 1 when startup or the selftest fails, 2 for bad
+arguments and 130 when startup is interrupted. Failed requests keep the session open.
 
 ## Settings
 
@@ -50,27 +93,29 @@ Set environment variables before starting (`export NAME=value` on POSIX,
 
 | Variable | Default / meaning |
 | --- | --- |
-| `FAMILIAR_URL`, `FAMILIAR_MODEL` | `http://127.0.0.1:8321/v1`, `local`; loopback only |
-| `FAMILIAR_CTX_TOKENS` | Working ceiling, clamped to discovered server capacity; required if unknown. Minimum 8192 |
-| `FAMILIAR_MAX_TOKENS` | `min(2048, window/8)`; allowed 256..window/4 |
+| `FAMILIAR_URL`, `FAMILIAR_MODEL` | `http://127.0.0.1:8321/v1`, `local` |
+| `FAMILIAR_CTX_TOKENS` | Working ceiling, clamped to what the server reports; required if it reports nothing. Minimum 8192 |
+| `FAMILIAR_MAX_TOKENS` | `window/8`; allowed 256 to `window/4`. Also the largest accepted reply in UTF-8 bytes |
 | `FAMILIAR_TOKEN_FIELD` | `max_tokens`; or `max_completion_tokens` |
-| `FAMILIAR_STREAM_USAGE` | `1`; use `0` if usage requests are unsupported |
+| `FAMILIAR_STREAM_USAGE` | `1`; use `0` if the server rejects usage requests |
 | `FAMILIAR_BASH_TIMEOUT`, `FAMILIAR_SHELL` | 300 seconds; optional compatible shell executable |
 | `FAMILIAR_HISTORY`, `FAMILIAR_HISTFILE` | `1`; `~/.familiar_history` |
-| `FAMILIAR_MODEL_PATH` | Optional launcher's GGUF path |
+| `FAMILIAR_MODEL_PATH` | GGUF path for the macOS launcher |
 
-Budgeting counts serialized UTF-8 messages/tools plus framing, calibrated upward against
-usage. It remains an estimate. Requests reserve the completion, `max(256, window/32)`
-safety, `min(1024, window/16)` compaction and its instruction, plus bounded next-response
-and tool growth. `/tokens` exposes the values; old usage is never labeled current.
+The context estimate counts one token per UTF-8 byte and corrects upward from reported
+usage. That usually overestimates, so Familiar pauses well before the server is full.
+Each request also reserves the reply, `max(256, window/32)` for safety and `window/16`
+for compaction.
 
-## Checks and layout
+## Checks
 
 ```sh
 python familiar.py --selftest
 ./test_serve.sh
 ```
 
-`familiar.py` holds the core and selftests; `serve.sh`/`test_serve.sh` own the optional
-macOS launcher. CI covers Windows/Linux/macOS on Python 3.11/3.14.
-[AGENTS.md](AGENTS.md) holds contribution rules. [MIT](LICENSE).
+The selftest is offline: it drives the real agent loop against stub servers. CI runs it
+on Windows, Linux and macOS with Python 3.11 and 3.14, and runs the launcher check on
+macOS. No check measures how well a particular model codes.
+
+[Changelog](CHANGELOG.md). [MIT](LICENSE).
