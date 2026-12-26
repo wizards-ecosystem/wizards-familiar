@@ -50,6 +50,18 @@ and directory reads listed rather than errored. They look like workarounds becau
 are. Each has a selftest case pinning the behavior it was written for. Do not remove one
 without reading that case first.
 
+## Declined
+
+- Automatic `git add` after edits: it changes the index without review and breaks the
+  read-only Git policy. Considered while reviewing
+  [BhavAI](https://github.com/BhavneeshBanga/BhavAI-Terminal-Edition) at `67e329d` on
+  2026-09-06. Its license forbids reuse; no code was copied.
+- A command denylist: it blocks harmless commands, misses destructive ones, and suggests a
+  sandbox that does not exist.
+- A bundled or auto-detected retrieval binary such as
+  [ripwire](https://github.com/redhat-et/ripwire), reviewed at `6488f6f4` on 2026-09-06.
+  A project can name any installed tool in its own `FAMILIAR.md`.
+
 ## Prose
 
 Follow the ecosystem [brand guide](https://github.com/wizards-ecosystem/.github/blob/main/BRAND.md):
